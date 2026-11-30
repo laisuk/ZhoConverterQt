@@ -10,6 +10,8 @@
 #include "ChineseLegacyDetector.h"
 
 namespace {
+    constexpr qsizetype MaxHeuristicSampleSize = 128 * 1024;
+
     constexpr auto u8(const char value) noexcept -> std::uint8_t {
         return static_cast<unsigned char>(value);
     }
@@ -42,6 +44,13 @@ EncodingDetector::detect(const QByteArrayView data) {
     // 1. BOM detection
     // ------------------------------------------------------------
 
+    // UTF-32 LE shares its first two BOM bytes with UTF-16 LE.
+    if (startsWith(data, {0xFF, 0xFE, 0x00, 0x00}))
+        return {.encoding = Encoding::Utf32LEBom, .bomSize = 4};
+
+    if (startsWith(data, {0x00, 0x00, 0xFE, 0xFF}))
+        return {.encoding = Encoding::Utf32BEBom, .bomSize = 4};
+
     if (startsWith(data, {0xEF, 0xBB, 0xBF})) {
         return {
             .encoding = Encoding::Utf8Bom,
@@ -64,34 +73,7 @@ EncodingDetector::detect(const QByteArrayView data) {
     }
 
     // ------------------------------------------------------------
-    // 2. Pure ASCII
-    // ------------------------------------------------------------
-
-    if (isAscii(data)) {
-        return {
-            .encoding = Encoding::Ascii,
-            .bomSize = 0
-        };
-    }
-
-    // ------------------------------------------------------------
-    // 3. Strict UTF-8
-    // ------------------------------------------------------------
-
-    if (isValidUtf8(data)) {
-        return {
-            .encoding = Encoding::Utf8,
-            .bomSize = 0
-        };
-    }
-
-    // ------------------------------------------------------------
-    // 4. UTF-16 without BOM
-    //
-    // Do this after UTF-8 validation so ordinary UTF-8 data isn't
-    // unnecessarily subjected to heuristic detection.
-    // ------------------------------------------------------------
-
+    // 2. UTF-16 without BOM. NUL is valid ASCII and UTF-8.
     if (looksLikeUtf16LE(data)) {
         return {
             .encoding = Encoding::Utf16LE,
@@ -107,13 +89,22 @@ EncodingDetector::detect(const QByteArrayView data) {
     }
 
     // ------------------------------------------------------------
-    // 5. Unknown legacy 8-bit encoding.
-    //
-    //   uchardet
-    //      ↓
-    //   Big5 / GB18030 / Shift-JIS / etc.
-    // ------------------------------------------------------------
+    // 3. ASCII or strict UTF-8.
+    if (isAscii(data)) {
+        return {
+            .encoding = Encoding::Ascii,
+            .bomSize = 0
+        };
+    }
 
+    if (isValidUtf8(data)) {
+        return {
+            .encoding = Encoding::Utf8,
+            .bomSize = 0
+        };
+    }
+
+    // 4. CJK legacy fallback.
     if (const auto legacy = detectLegacyEncoding(data);
         legacy != Encoding::Unknown) {
         return {
@@ -243,9 +234,10 @@ bool EncodingDetector::looksLikeUtf16LE(const QByteArrayView data) {
         return false;
 
     qsizetype zeroHighBytes = 0;
-    qsizetype pairs = 0;
+    const qsizetype end = std::min(data.size(), MaxHeuristicSampleSize);
+    const qsizetype pairs = end / 2;
 
-    for (qsizetype i = 0; i + 1 < data.size(); i += 2) {
+    for (qsizetype i = 0; i < end; i += 2) {
         const auto lo = u8(data[i]);
 
         // Typical UTF-16LE ASCII:
@@ -254,12 +246,7 @@ bool EncodingDetector::looksLikeUtf16LE(const QByteArrayView data) {
         //
         if (const auto hi = u8(data[i + 1]); hi == 0 && lo != 0)
             ++zeroHighBytes;
-
-        ++pairs;
     }
-
-    if (pairs == 0)
-        return false;
 
     // Deliberately conservative heuristic.
     return zeroHighBytes * 100 / pairs >= 60;
@@ -270,9 +257,10 @@ bool EncodingDetector::looksLikeUtf16BE(const QByteArrayView data) {
         return false;
 
     qsizetype zeroLowBytes = 0;
-    qsizetype pairs = 0;
+    const qsizetype end = std::min(data.size(), MaxHeuristicSampleSize);
+    const qsizetype pairs = end / 2;
 
-    for (qsizetype i = 0; i + 1 < data.size(); i += 2) {
+    for (qsizetype i = 0; i < end; i += 2) {
         const auto hi = u8(data[i]);
 
         // Typical UTF-16BE ASCII:
@@ -281,12 +269,7 @@ bool EncodingDetector::looksLikeUtf16BE(const QByteArrayView data) {
         //
         if (const auto lo = u8(data[i + 1]); hi == 0 && lo != 0)
             ++zeroLowBytes;
-
-        ++pairs;
     }
-
-    if (pairs == 0)
-        return false;
 
     return zeroLowBytes * 100 / pairs >= 60;
 }
@@ -314,6 +297,12 @@ QString EncodingDetector::encodingName(const Encoding encoding) {
         case Encoding::Utf16BEBom:
             return QStringLiteral("UTF-16 BE BOM");
 
+        case Encoding::Utf32LEBom:
+            return QStringLiteral("UTF-32 LE BOM");
+
+        case Encoding::Utf32BEBom:
+            return QStringLiteral("UTF-32 BE BOM");
+
         case Encoding::Big5:
             return QStringLiteral("Big5");
 
@@ -334,13 +323,8 @@ EncodingDetector::detectLegacyEncoding(const QByteArrayView data) {
     if (data.isEmpty())
         return Encoding::Unknown;
 
-    constexpr qsizetype MaxSampleSize = 128 * 1024;
-    const QByteArrayView sample =
-            data.first(std::min(data.size(), MaxSampleSize));
-
     const auto result = uchardet_trimmed::detectChineseLegacy(
-        sample.data(),
-        static_cast<std::size_t>(sample.size()));
+        data.data(), static_cast<std::size_t>(data.size()));
 
     switch (result.encoding) {
         case uchardet_trimmed::Encoding::Big5:

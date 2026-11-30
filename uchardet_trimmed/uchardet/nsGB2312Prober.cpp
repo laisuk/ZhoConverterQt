@@ -44,37 +44,47 @@
 
 void  nsGB18030Prober::Reset()
 {
-  mCodingSM->Reset(); 
+  mCodingSM.Reset(); 
   mState = eDetecting;
+  mRecentBytes = 0;
+  mFourByteSignatures = 0;
   mDistributionAnalyser.Reset(mIsPreferredLanguage);
   //mContextAnalyser.Reset();
 }
 
 nsProbingState nsGB18030Prober::HandleData(const char* aBuf, const PRUint32 aLen)
 {
+  if (mState == eNotMe)
+    return mState;
+
   for (PRUint32 i = 0; i < aLen; i++)
   {
-    const nsSMState codingState = mCodingSM->NextState(aBuf[i]);
+    const auto previousByte = static_cast<char>(mRecentBytes & 0xFF);
+    mRecentBytes = (mRecentBytes << 8) | static_cast<unsigned char>(aBuf[i]);
+    const nsSMState codingState = mCodingSM.NextState(aBuf[i]);
+    if (codingState == eError)
+      return mState = eNotMe;
     if (codingState == eItsMe)
     {
-      mState = eFoundIt;
-      break;
-    }
-    if (codingState == eStart)
-    {
-      const PRUint32 charLen = mCodingSM->GetCurrentCharLen();
+      // The state table verifies the byte pattern. Reject unassigned pointers.
+      const auto pointer = ((mRecentBytes >> 24) - 0x81) * 12'600
+                         + (((mRecentBytes >> 16) & 0xFF) - 0x30) * 1'260
+                         + (((mRecentBytes >> 8) & 0xFF) - 0x81) * 10
+                         + ((mRecentBytes & 0xFF) - 0x30);
+      if (pointer > 39'419 && (pointer < 189'000 || pointer > 1'237'575))
+        return mState = eNotMe;
 
-      if (i == 0)
-      {
-        mLastChar[1] = aBuf[0];
-        mDistributionAnalyser.HandleOneChar(mLastChar, charLen);
-      }
-      else
-        mDistributionAnalyser.HandleOneChar(aBuf+i-1, charLen);
+      // Keep signature evidence separate from the GB2312 distribution score.
+      ++mFourByteSignatures;
+      mCodingSM.Reset();
+      continue;
+    }
+    if (codingState == eStart && mCodingSM.GetCurrentCharLen() == 2)
+    {
+      const char pair[] = {previousByte, aBuf[i]};
+      mDistributionAnalyser.HandleOneChar(pair, 2);
     }
   }
-
-  mLastChar[0] = aBuf[aLen-1];
 
   if (mState == eDetecting)
     if (mDistributionAnalyser.GotEnoughData() && GetConfidence() > SHORTCUT_THRESHOLD)

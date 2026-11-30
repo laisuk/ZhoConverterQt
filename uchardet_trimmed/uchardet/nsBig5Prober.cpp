@@ -39,16 +39,21 @@
 
 void  nsBig5Prober::Reset()
 {
-  mCodingSM->Reset(); 
+  mCodingSM.Reset(); 
   mState = eDetecting;
   mDistributionAnalyser.Reset(mIsPreferredLanguage);
 }
 
 nsProbingState nsBig5Prober::HandleData(const char* aBuf, const PRUint32 aLen)
 {
+  if (mState == eNotMe || aLen == 0)
+    return mState;
+
   for (PRUint32 i = 0; i < aLen; i++)
   {
-    const nsSMState codingState = mCodingSM->NextState(aBuf[i]);
+    const nsSMState codingState = mCodingSM.NextState(aBuf[i]);
+    if (codingState == eError)
+      return mState = eNotMe;
     if (codingState == eItsMe)
     {
       mState = eFoundIt;
@@ -56,7 +61,7 @@ nsProbingState nsBig5Prober::HandleData(const char* aBuf, const PRUint32 aLen)
     }
     if (codingState == eStart)
     {
-      const PRUint32 charLen = mCodingSM->GetCurrentCharLen();
+      const PRUint32 charLen = mCodingSM.GetCurrentCharLen();
 
       if (i == 0)
       {

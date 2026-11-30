@@ -682,6 +682,8 @@ void MainWindow::showEncodingMenu() {
 #endif
         {.label = "UTF-16 LE", .codec = "UTF-16LE"},
         {.label = "UTF-16 BE", .codec = "UTF-16BE"},
+        {.label = "UTF-32 LE", .codec = "UTF-32LE"},
+        {.label = "UTF-32 BE", .codec = "UTF-32BE"},
     };
 
     QMenu menu(this);

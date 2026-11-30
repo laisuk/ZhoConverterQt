@@ -27,7 +27,9 @@ public:
 
         Big5,
         Gb18030,
-        ShiftJis
+        ShiftJis,
+        Utf32LEBom,
+        Utf32BEBom
     };
 
     struct Result {
@@ -52,6 +54,8 @@ public:
                 case Encoding::Utf16LEBom:
                 case Encoding::Utf16BE:
                 case Encoding::Utf16BEBom:
+                case Encoding::Utf32LEBom:
+                case Encoding::Utf32BEBom:
                     return true;
 
                 default:

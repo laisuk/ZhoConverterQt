@@ -1,5 +1,6 @@
 #include "TextEncoding.h"
 #include <QStringConverter>
+#include <QtEndian>
 #include <utility>
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -31,6 +32,24 @@ namespace {
             *ok = true;
 
         return stripBom(std::move(text));
+    }
+
+    QString decodeUtf32(const QByteArray &bytes, const bool littleEndian, bool *ok) {
+        // Qt's UTF-32 decoder can replace invalid data without setting hasError().
+        if (ok)
+            *ok = false;
+        if (bytes.size() % 4 != 0)
+            return {};
+
+        for (qsizetype i = 0; i < bytes.size(); i += 4) {
+            const auto *unit = bytes.constData() + i;
+            const auto scalar = littleEndian ? qFromLittleEndian<quint32>(unit)
+                                             : qFromBigEndian<quint32>(unit);
+            if (scalar > 0x10FFFF || (scalar >= 0xD800 && scalar <= 0xDFFF))
+                return {};
+        }
+        return decodeUtf(bytes, littleEndian ? QStringDecoder::Utf32LE
+                                             : QStringDecoder::Utf32BE, ok);
     }
 
 #ifdef Q_OS_WIN
@@ -171,6 +190,12 @@ QString TextEncoding::decodeTextBytes(const QByteArray &bytes,
                          Qt::CaseInsensitive) == 0)
         return decodeUtf(bytes, QStringDecoder::Utf16BE, ok);
 
+    if (encoding.compare(QStringLiteral("UTF-32LE"), Qt::CaseInsensitive) == 0)
+        return decodeUtf32(bytes, true, ok);
+
+    if (encoding.compare(QStringLiteral("UTF-32BE"), Qt::CaseInsensitive) == 0)
+        return decodeUtf32(bytes, false, ok);
+
 #ifdef Q_OS_WIN
     if (encoding.compare(QStringLiteral("GB18030"),
                          Qt::CaseInsensitive) == 0)
@@ -228,6 +253,12 @@ QString TextEncoding::codecNameForDetectedEncoding(const EncodingDetector::Encod
         case Encoding::Utf16BE:
         case Encoding::Utf16BEBom:
             return QStringLiteral("UTF-16BE");
+
+        case Encoding::Utf32LEBom:
+            return QStringLiteral("UTF-32LE");
+
+        case Encoding::Utf32BEBom:
+            return QStringLiteral("UTF-32BE");
 
         case Encoding::Big5:
             return QStringLiteral("Big5");

@@ -42,19 +42,74 @@
 
 #include "nsSJISProber.h"
 
+namespace {
+// Assigned CP932 extension pairs, shared with the Rust detector.
+// Generated from Node.js 22 TextDecoder("shift_jis", { fatal: true }).
+constexpr PRUint32 ExtensionBits[16][6] = {
+    {0xbfffffffU, 0x403fffffU, 0x1fffffffU, 0x00000000U, 0x00000000U, 0x00000000U},
+    {0xffffffffU, 0x7fffffffU, 0xffffffffU, 0xffffffffU, 0xffffffffU, 0x1fffffffU},
+    {0xffffffffU, 0x7fffffffU, 0xffffffffU, 0xffffffffU, 0xffffffffU, 0x1fff9fffU},
+    {0xffffffffU, 0x7fffffffU, 0xffffffffU, 0xffffffffU, 0xffffffffU, 0x1fffffffU},
+    {0xffffffffU, 0x7fffffffU, 0xffffffffU, 0xffffffffU, 0xffffffffU, 0x1fffffffU},
+    {0xffffffffU, 0x7fffffffU, 0xffffffffU, 0xffffffffU, 0xffffffffU, 0x1fffffffU},
+    {0xffffffffU, 0x7fffffffU, 0xffffffffU, 0xffffffffU, 0xffffffffU, 0x1fffffffU},
+    {0xffffffffU, 0x7fffffffU, 0xffffffffU, 0xffffffffU, 0xffffffffU, 0x1fffffffU},
+    {0xffffffffU, 0x7fffffffU, 0xffffffffU, 0xffffffffU, 0xffffffffU, 0x1fffffffU},
+    {0xffffffffU, 0x7fffffffU, 0xffffffffU, 0xffffffffU, 0xffffffffU, 0x1fffffffU},
+    {0xffffffffU, 0x7fffffffU, 0xffffffffU, 0xffffffffU, 0xffffffffU, 0x1fffffffU},
+    {0xffffffffU, 0x7fffffffU, 0xffffffffU, 0xffffffffU, 0xffffffffU, 0x1fffffffU},
+    {0xffffffffU, 0x7fffffffU, 0xffffffffU, 0xffffffffU, 0xffffffffU, 0x1fffffffU},
+    {0xffffffffU, 0x7fffffffU, 0xffffffffU, 0xffffffffU, 0xffffffffU, 0x1fffffffU},
+    {0xffffffffU, 0x7fffffffU, 0xffffffffU, 0xffffffffU, 0xffffffffU, 0x1fffffffU},
+    {0x00000fffU, 0x00000000U, 0x00000000U, 0x00000000U, 0x00000000U, 0x00000000U},
+};
+
+int extensionRow(const unsigned char lead)
+{
+  if (lead == 0x87) return 0;
+  if (lead == 0xED || lead == 0xEE) return lead - 0xED + 1;
+  if (lead >= 0xF0 && lead <= 0xFC) return lead - 0xF0 + 3;
+  return -1;
+}
+}
+
 void  nsSJISProber::Reset()
 {
-  mCodingSM->Reset(); 
+  mCodingSM.Reset(); 
   mState = eDetecting;
+  mExtensionLead = 0;
   mContextAnalyser.Reset(mIsPreferredLanguage);
   mDistributionAnalyser.Reset(mIsPreferredLanguage);
 }
 
 nsProbingState nsSJISProber::HandleData(const char* aBuf, const PRUint32 aLen)
 {
+  if (mState == eNotMe || aLen == 0)
+    return mState;
+
   for (PRUint32 i = 0; i < aLen; i++)
   {
-    const nsSMState codingState = mCodingSM->NextState(aBuf[i]);
+    const auto byte = static_cast<unsigned char>(aBuf[i]);
+    if (mExtensionLead != 0)
+    {
+      const auto bit = byte - 0x40;
+      if (byte < 0x40 || byte == 0x7F || byte > 0xFC ||
+          !(ExtensionBits[extensionRow(mExtensionLead)][bit / 32] & (1U << (bit % 32))))
+        return mState = eNotMe;
+
+      mExtensionLead = 0;
+      mContextAnalyser.HandleOneChar(nullptr, 0);
+      continue;
+    }
+    if (mCodingSM.GetCurrentState() == eStart && extensionRow(byte) >= 0)
+    {
+      mExtensionLead = byte;
+      continue;
+    }
+
+    const nsSMState codingState = mCodingSM.NextState(aBuf[i]);
+    if (codingState == eError)
+      return mState = eNotMe;
     if (codingState == eItsMe)
     {
       mState = eFoundIt;
@@ -62,7 +117,7 @@ nsProbingState nsSJISProber::HandleData(const char* aBuf, const PRUint32 aLen)
     }
     if (codingState == eStart)
     {
-      const PRUint32 charLen = mCodingSM->GetCurrentCharLen();
+      const PRUint32 charLen = mCodingSM.GetCurrentCharLen();
       if (i == 0)
       {
         mLastChar[1] = aBuf[0];

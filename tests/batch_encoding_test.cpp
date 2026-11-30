@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include "src/TextEncoding.h"
 #include "FindReplaceDialog.h"
 #include "texteditwidget.h"
 #include <QTimer>
@@ -364,6 +365,73 @@ private slots:
         emit dictionary->applyRequested({});
         QCOMPARE(widget<QLabel>(window, "dictionaryStatus")->text(), QString("Default dictionary"));
     }
+    static void gb18030SignatureValidation() {
+        using Encoding = EncodingDetector::Encoding;
+        const auto four = QByteArray::fromHex("90308130");
+        const auto pairs = QByteArray::fromHex("d6d0cec4").repeated(12);
+        QCOMPARE(EncodingDetector::detect(four + four).encoding, Encoding::Unknown);
+        const auto mixed = four + four + pairs + four;
+        QCOMPARE(EncodingDetector::detect(mixed).encoding, Encoding::Gb18030);
+
+        for (const auto *suffix : {"ff", "81308030", "8431a530", "fe39fe39"})
+            QCOMPARE(EncodingDetector::detect(mixed + QByteArray::fromHex(suffix)).encoding, Encoding::Unknown);
+
+        constexpr qsizetype limit = 128 * 1024;
+        for (qsizetype prefix = 1; prefix < four.size(); ++prefix) {
+            auto data = mixed.leftJustified(limit - prefix, ' ') + four;
+            QCOMPARE(EncodingDetector::detect(data).encoding, Encoding::Gb18030);
+            QCOMPARE(EncodingDetector::detect(QByteArrayView(data).first(limit)).encoding, Encoding::Unknown);
+            data[limit - 1] = static_cast<char>(0xFF);
+            QCOMPARE(EncodingDetector::detect(data).encoding, Encoding::Unknown);
+        }
+    }
+
+    static void shiftJisExtensionValidation() {
+        using Encoding = EncodingDetector::Encoding;
+        const auto japanese = QByteArray::fromHex(
+            "82b182ea82cd82d082e782aa82c882cc95b68fcd82c582b78142").repeated(6);
+        QCOMPARE(EncodingDetector::detect(japanese).encoding, Encoding::ShiftJis);
+        QCOMPARE(EncodingDetector::detect(japanese + QByteArray::fromHex("8740fa40")).encoding,
+                 Encoding::ShiftJis);
+        QCOMPARE(EncodingDetector::detect(japanese + QByteArray::fromHex("877f")).encoding,
+                 Encoding::Unknown);
+        QCOMPARE(EncodingDetector::detect(japanese + QByteArray::fromHex("fa")).encoding,
+                 Encoding::Unknown);
+        constexpr qsizetype limit = 128 * 1024;
+        const auto clipped = japanese.leftJustified(limit - 1, ' ') + QByteArray::fromHex("fa40");
+        QCOMPARE(EncodingDetector::detect(clipped).encoding, Encoding::ShiftJis);
+        QCOMPARE(EncodingDetector::detect(QByteArrayView(clipped).first(limit)).encoding, Encoding::Unknown);
+    }
+
+    static void unicodeDetectorAndDecoder() {
+        using Encoding = EncodingDetector::Encoding;
+        QCOMPARE(EncodingDetector::detect(QByteArray::fromHex("410042004300")).encoding, Encoding::Utf16LE);
+        QCOMPARE(EncodingDetector::detect(QByteArray::fromHex("004100420043")).encoding, Encoding::Utf16BE);
+        for (const bool littleEndian : {true, false}) {
+            const auto bom = QByteArray::fromHex(littleEndian ? "fffe0000" : "0000feff");
+            const auto payload = QByteArray::fromHex(littleEndian ? "2d4e000000f60100" : "00004e2d0001f600");
+            const auto result = EncodingDetector::detect(bom + payload);
+            QCOMPARE(result.encoding, littleEndian ? Encoding::Utf32LEBom : Encoding::Utf32BEBom);
+            QCOMPARE(result.bomSize, 4);
+            QVERIFY(result.isUnicode());
+            const auto codec = TextEncoding::codecNameForDetectedEncoding(result.encoding);
+            for (const auto &bytes : {bom + payload, payload}) {
+                bool ok = false;
+                QCOMPARE(TextEncoding::decodeTextBytes(bytes, codec, &ok), QStringLiteral("中😀"));
+                QVERIFY(ok);
+            }
+            for (const auto &invalid : {
+                QByteArray(1, '\0'),
+                QByteArray::fromHex(littleEndian ? "00d80000" : "0000d800"),
+                QByteArray::fromHex(littleEndian ? "00001100" : "00110000"),
+            }) {
+                bool ok = true;
+                QVERIFY(TextEncoding::decodeTextBytes(payload + invalid, codec, &ok).isEmpty());
+                QVERIFY(!ok);
+            }
+        }
+    }
+
     static void batchTextEncodings_data() {
         QTest::addColumn<QByteArray>("bytes");
         QTest::addColumn<QString>("text");

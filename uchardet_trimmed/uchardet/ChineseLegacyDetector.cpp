@@ -5,7 +5,6 @@
 #include "nsSJISProber.h"
 
 #include <algorithm>
-#include <limits>
 #include <cstdio>
 
 namespace uchardet_trimmed {
@@ -18,21 +17,24 @@ namespace uchardet_trimmed {
         if (!data || size == 0)
             return result;
 
-        const auto capped = std::min<std::size_t>(
-            size, std::numeric_limits<PRUint32>::max());
+        constexpr std::size_t MaxSampleSize = 128 * 1024;
+        const auto capped = std::min(size, MaxSampleSize);
+        const bool sampleClipped = capped < size;
         const auto length = static_cast<PRUint32>(capped);
 
         nsBig5Prober big5(PR_FALSE);
         nsGB18030Prober gb18030(PR_FALSE);
         nsSJISProber shiftJis(PR_FALSE);
 
-        big5.HandleData(data, length);
-        gb18030.HandleData(data, length);
-        shiftJis.HandleData(data, length);
-
-        result.big5Confidence = big5.GetConfidence();
-        result.gb18030Confidence = gb18030.GetConfidence();
-        result.shiftJisConfidence = shiftJis.GetConfidence();
+        const auto confidence = [data, length, sampleClipped](auto &prober) {
+            if (prober.HandleData(data, length) == eNotMe ||
+                (!sampleClipped && !prober.AtCharacterBoundary()))
+                return 0.01F;
+            return prober.GetConfidence();
+        };
+        result.big5Confidence = confidence(big5);
+        result.gb18030Confidence = confidence(gb18030);
+        result.shiftJisConfidence = confidence(shiftJis);
 
         // debug
         /*std::fprintf(

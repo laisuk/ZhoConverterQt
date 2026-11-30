@@ -78,7 +78,13 @@ public:
   }
 
   [[nodiscard]] PRUint32 GetCurrentCharLen() const { return mCurrentCharLen; }
-  void Reset() { mCurrentState = eStart; }
+  [[nodiscard]] nsSMState GetCurrentState() const { return mCurrentState; }
+  void Reset()
+  {
+    mCurrentState = eStart;
+    mCurrentCharLen = 0;
+    mCurrentBytePos = 0;
+  }
   [[nodiscard]] const char* GetCodingStateMachine() const { return mModel->name; }
 
 protected:

@@ -46,16 +46,18 @@ class nsBig5Prober : public nsCharSetProber {
 public:
     nsBig5Prober(PRBool aIsPreferredLanguage)
         : mIsPreferredLanguage(aIsPreferredLanguage) {
-        mCodingSM = new nsCodingStateMachine(&Big5SMModel);
         nsBig5Prober::Reset();
     }
-
-    ~nsBig5Prober() override { delete mCodingSM; }
 
     nsProbingState HandleData(const char *aBuf, PRUint32 aLen) override;
 
     const char *GetCharSetName() override { return "BIG5"; }
     nsProbingState GetState() override { return mState; }
+
+    [[nodiscard]] bool AtCharacterBoundary() const
+    {
+        return mCodingSM.GetCurrentState() == eStart;
+    }
 
     void Reset() override;
 
@@ -67,7 +69,7 @@ public:
 protected:
     void GetDistribution(PRUint32 aCharLen, const char *aStr);
 
-    nsCodingStateMachine *mCodingSM;
+    nsCodingStateMachine mCodingSM{&Big5SMModel};
     nsProbingState mState;
 
     //Big5ContextAnalysis mContextAnalyser;

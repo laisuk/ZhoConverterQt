@@ -48,16 +48,18 @@ class nsGB18030Prober : public nsCharSetProber {
 public:
     nsGB18030Prober(const PRBool aIsPreferredLanguage)
         : mIsPreferredLanguage(aIsPreferredLanguage) {
-        mCodingSM = new nsCodingStateMachine(&GB18030SMModel);
         nsGB18030Prober::Reset();
     }
-
-    ~nsGB18030Prober() override { delete mCodingSM; }
 
     nsProbingState HandleData(const char *aBuf, PRUint32 aLen) override;
 
     const char *GetCharSetName() override { return "GB18030"; }
     nsProbingState GetState() override { return mState; }
+
+    [[nodiscard]] bool AtCharacterBoundary() const
+    {
+        return mCodingSM.GetCurrentState() == eStart;
+    }
 
     void Reset() override;
 
@@ -69,12 +71,13 @@ public:
 protected:
     void GetDistribution(PRUint32 aCharLen, const char *aStr);
 
-    nsCodingStateMachine *mCodingSM;
+    nsCodingStateMachine mCodingSM{&GB18030SMModel};
     nsProbingState mState;
 
     //GB2312ContextAnalysis mContextAnalyser;
     GB2312DistributionAnalysis mDistributionAnalyser;
-    char mLastChar[2];
+    PRUint32 mRecentBytes = 0;
+    PRUint32 mFourByteSignatures = 0;
     PRBool mIsPreferredLanguage;
 };
 

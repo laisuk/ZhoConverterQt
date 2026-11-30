@@ -20,7 +20,8 @@ struct Result {
 };
 
 // Chinese-only statistical fallback detector.
-// Call this only after deterministic BOM/UTF-8/UTF-16 checks have failed.
+// Pass the full input so the 128 KiB sample limit can be distinguished from EOF.
+// Call this only after the Unicode checks have failed.
 [[nodiscard]] Result detectChineseLegacy(const char* data,
                                          std::size_t size,
                                          float minConfidence = 0.20F,

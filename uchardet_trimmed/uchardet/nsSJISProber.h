@@ -53,16 +53,18 @@ class nsSJISProber : public nsCharSetProber {
 public:
     nsSJISProber(PRBool aIsPreferredLanguage)
         : mIsPreferredLanguage(aIsPreferredLanguage) {
-        mCodingSM = new nsCodingStateMachine(&SJISSMModel);
         nsSJISProber::Reset();
     }
-
-    ~nsSJISProber() override { delete mCodingSM; }
 
     nsProbingState HandleData(const char *aBuf, PRUint32 aLen) override;
 
     const char *GetCharSetName() override { return "SHIFT_JIS"; }
     nsProbingState GetState() override { return mState; }
+
+    [[nodiscard]] bool AtCharacterBoundary() const
+    {
+        return mCodingSM.GetCurrentState() == eStart && mExtensionLead == 0;
+    }
 
     void Reset() override;
 
@@ -72,13 +74,14 @@ public:
     }
 
 protected:
-    nsCodingStateMachine *mCodingSM;
+    nsCodingStateMachine mCodingSM{&SJISSMModel};
     nsProbingState mState;
 
     SJISContextAnalysis mContextAnalyser;
     SJISDistributionAnalysis mDistributionAnalyser;
 
     char mLastChar[2];
+    unsigned char mExtensionLead = 0;
     PRBool mIsPreferredLanguage;
 };
 
