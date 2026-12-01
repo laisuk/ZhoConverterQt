@@ -7,7 +7,7 @@ the [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) format.
 
 ---
 
-## [1.0.0] - Unreleased
+## \[1.0.0] - Unreleased
 
 **ZhoConverterQt** is a feature-rich, cross-platform Simplified and Traditional Chinese conversion application powered by
 `opencc-fmmseg C API`, featuring customizable dictionaries, Unicode text processing, intelligent encoding detection, and
