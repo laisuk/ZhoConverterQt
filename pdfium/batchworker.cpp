@@ -8,7 +8,6 @@
 #include <QTextStream>
 #include <utility>
 
-#include "OpenccFmmsegHelper.hpp"   // adjust include name
 #include "filetype_utils.h"
 #include "TextEncoding.h"
 #include "OfficeConverter.hpp"
@@ -26,10 +25,29 @@ BatchWorker::BatchWorker(QStringList files,
                          const bool compactPdf,
                          const bool autoDetectCjkEncoding,
                          QObject *parent)
+    : BatchWorker(std::move(files), std::move(outDir), {}, false, config, isPunctuation,
+                  convertFilename, addPdfPageHeader, autoReflowPdf, compactPdf,
+                  autoDetectCjkEncoding, parent) {
+    m_borrowedCpu = converter;
+}
+
+BatchWorker::BatchWorker(QStringList files,
+                         QString outDir,
+                         ConversionEngine::Dictionaries dictionaries,
+                         const bool enableGpu,
+                         const opencc_config_t &config,
+                         const bool isPunctuation,
+                         const bool convertFilename,
+                         const bool addPdfPageHeader,
+                         const bool autoReflowPdf,
+                         const bool compactPdf,
+                         const bool autoDetectCjkEncoding,
+                         QObject *parent)
     : QObject(parent),
       m_files(std::move(files)),
       m_outDir(std::move(outDir)),
-      m_converter(converter),
+      m_dictionaries(std::move(dictionaries)),
+      m_enableGpu(enableGpu),
       m_config(config),
       m_isPunctuation(isPunctuation),
       m_convertFilename(convertFilename),
@@ -50,6 +68,33 @@ void BatchWorker::process() {
         emit finished(false);
         return;
     }
+
+    if (m_cancelRequested.loadRelaxed()) {
+        emit log(QStringLiteral("Batch cancelled."));
+        emit finished(true);
+        return;
+    }
+
+    try {
+        if (!m_converter) {
+            if (m_borrowedCpu)
+                m_converter.emplace(*m_borrowedCpu);
+            else
+                m_converter.emplace(std::move(m_dictionaries));
+        }
+    } catch (const std::exception &e) {
+        emit error(QString("Cannot initialize CPU converter: %1").arg(QString::fromUtf8(e.what())));
+        emit finished(false);
+        return;
+    }
+    try {
+        m_converter->enableGpu(m_enableGpu);
+    } catch (const std::exception &e) {
+        const auto reason = QString::fromUtf8(e.what());
+        emit error(QString("GPU initialization failed. Using CPU: %1").arg(reason));
+        emit gpuInitializationFailed(reason);
+    }
+    emit log(QString("Batch conversion backend: %1").arg(m_converter->backendName()));
 
     if (const QDir dir(m_outDir); !dir.exists()) {
         auto _ = dir.mkpath(".");
@@ -87,8 +132,7 @@ void BatchWorker::process() {
                 .arg(path));
         }
 
-        emit emit progress(static_cast<int>(idx),
-                           static_cast<int>(total));
+        emit progress(static_cast<int>(idx), static_cast<int>(total));
     }
 
     emit finished(false);
@@ -101,12 +145,10 @@ void BatchWorker::processOneFile(const int idx, const int total, const QString &
     QString baseName = fi.baseName();
 
     // Optional: convert filename stem (no punctuation for names unless you want it)
-    if (m_convertFilename && m_converter) {
+    if (m_convertFilename) {
         const QByteArray nameUtf8 = baseName.toUtf8();
         const std::string convertedName =
-                m_converter->convert_cfg_cstr(nameUtf8.constData(),
-                                         m_config,
-                                         /*punctuation=*/false);
+                m_converter->convert(nameUtf8.constData(), m_config, /*punctuation=*/false);
         baseName = QString::fromStdString(convertedName);
     }
 
@@ -132,7 +174,7 @@ void BatchWorker::processOneFile(const int idx, const int total, const QString &
         // Reuse the worker's engine and loaded dictionaries; content policy only.
         const TextConverter contentConverter = [this](const std::string_view text) {
             const std::string utf8(text);
-            return m_converter->convert_cfg_cstr(utf8.c_str(), m_config, m_isPunctuation);
+            return m_converter->convert(utf8.c_str(), m_config, m_isPunctuation);
         };
         auto [ok, msg] = OfficeConverter::Convert(
             path.toUtf8().toStdString(),
@@ -142,9 +184,13 @@ void BatchWorker::processOneFile(const int idx, const int total, const QString &
             /*keepFont=*/true
         );
 
-        emit log(QString("%1: %2 -> %3")
-            .arg(idx)
-            .arg(outPath, QString::fromStdString(msg)));
+        const auto report = QString("%1: %2 -> %3")
+                                .arg(idx)
+                                .arg(outPath, QString::fromStdString(msg));
+        if (ok)
+            emit log(report);
+        else
+            emit error(report);
         return;
     }
 
@@ -209,9 +255,7 @@ void BatchWorker::processOneFile(const int idx, const int total, const QString &
 
     const QByteArray inputUtf8 = inputText.toUtf8();
     const std::string converted =
-            m_converter->convert_cfg_cstr(inputUtf8.constData(),
-                                     m_config,
-                                     m_isPunctuation);
+            m_converter->convert(inputUtf8.constData(), m_config, m_isPunctuation);
 
     QFile outFile(outPath);
     if (!outFile.open(QIODevice::WriteOnly | QIODevice::Text)) {
@@ -277,7 +321,7 @@ void BatchWorker::processPdf(const int idx, const int total,
     // OpenCC 轉換
     const QByteArray inputUtf8 = rawText.toUtf8();
     const std::string converted =
-            m_converter->convert_cfg_cstr(
+            m_converter->convert(
                 inputUtf8.constData(),
                 m_config,
                 m_isPunctuation);

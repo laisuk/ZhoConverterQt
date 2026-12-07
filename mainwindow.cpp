@@ -8,6 +8,7 @@
 #include "QSaveFile"
 #include <QFontDialog>
 #include <QSettings>
+#include <QSignalBlocker>
 #include "QMessageBox"
 #include "QAction"
 #include "QActionGroup"
@@ -109,7 +110,7 @@ MainWindow::MainWindow(QWidget *parent)
             return;
         }
         try {
-            std::vector<OpenccFmmsegHelper::CustomDictSpec> specs;
+            ConversionEngine::Dictionaries specs;
             for (int i = 0; i < rows.size(); ++i) {
                 const auto &[slot, mode, path] = rows[i];
                 if (path.trimmed().isEmpty()) continue;
@@ -120,14 +121,12 @@ MainWindow::MainWindow(QWidget *parent)
                         QString("Row %1 (%2): invalid slot or mode").arg(i + 1).arg(path).toUtf8().toStdString());
                 specs.push_back({.slot = slot, .mode = mode, .pairs = loadDictionaryFile(path.trimmed())});
             }
-            OpenccFmmsegHelper candidate(specs);
-            candidate.setConfigId(getCurrentConfigId());
-            candidate.setPunctuation(ui->cbPunctuation->isChecked());
-            openccFmmsegHelper = std::move(candidate);
-            m_dictionaryWidget->setActiveSlotCount(static_cast<int>(specs.size()));
-            ui->statusBar->showMessage(specs.empty()
+            const auto slotCount = static_cast<int>(specs.size());
+            m_conversion.applyDictionaries(std::move(specs));
+            m_dictionaryWidget->setActiveSlotCount(slotCount);
+            ui->statusBar->showMessage(slotCount == 0
                                            ? tr("Default dictionary restored.")
-                                           : tr("Custom dictionaries applied (%1 slots).").arg(specs.size()));
+                                           : tr("Custom dictionaries applied (%1 slots).").arg(slotCount));
         } catch (const std::exception &error) {
             ui->statusBar->showMessage(tr("Dictionary application failed: %1").arg(QString::fromUtf8(error.what())));
         }
@@ -305,6 +304,24 @@ MainWindow::MainWindow(QWidget *parent)
             this, &MainWindow::onCancelPdfClicked);
     m_openccVersion = opencc_version_string();
     ui->statusBar->showMessage(QString("Loaded: opencc-fmmseg version %1").arg(m_openccVersion));
+
+    const auto setGpuEnabled = [this](const bool enabled) {
+        if (m_batchThread) {
+            const QSignalBlocker blocker(ui->actionEnableGpuConverter);
+            ui->actionEnableGpuConverter->setChecked(m_conversion.gpuEnabled());
+            return;
+        }
+        try {
+            m_conversion.enableGpu(enabled);
+            QSettings().setValue("converter/enableGpu", enabled);
+        } catch (const std::exception &error) {
+            revertToCpu(QString::fromUtf8(error.what()));
+        }
+    };
+    ui->actionEnableGpuConverter->setChecked(settings.value("converter/enableGpu", false).toBool());
+    connect(ui->actionEnableGpuConverter, &QAction::toggled, this, setGpuEnabled);
+    if (ui->actionEnableGpuConverter->isChecked())
+        setGpuEnabled(true);
 }
 
 MainWindow::~MainWindow() {
@@ -624,7 +641,7 @@ bool MainWindow::loadTextFile(const QString &filePath,
     m_textEncodingWasAutoDetected = autoDetect;
 
     const int textCode =
-            openccFmmsegHelper.zhoCheck(
+            m_conversion.cpu().zhoCheck(
                 contents.toStdString());
 
     update_tbSource_info(textCode);
@@ -846,7 +863,7 @@ void MainWindow::onPdfExtractionFinished(const QString &text) {
         m_currentTextEncoding = QStringLiteral("UTF-8");
 
         // Run your language detection / info update
-        const int text_code = openccFmmsegHelper.zhoCheck(text.toStdString());
+        const int text_code = m_conversion.cpu().zhoCheck(text.toStdString());
         update_tbSource_info(text_code);
     }
 
@@ -867,7 +884,7 @@ void MainWindow::onPdfExtractionCancelled(const QString &partialText) {
         ui->tbSource->contentFilename = m_currentPdfFilePath;
         m_currentTextEncoding = QStringLiteral("UTF-8");
 
-        const int text_code = openccFmmsegHelper.zhoCheck(partialText.toStdString());
+        const int text_code = m_conversion.cpu().zhoCheck(partialText.toStdString());
         update_tbSource_info(text_code);
     }
 
@@ -996,7 +1013,7 @@ void MainWindow::setExtractedSource(const QString &filePath,
     m_textEncodingWasAutoDetected = false;
 
     const int textCode =
-            openccFmmsegHelper.zhoCheck(text.toStdString());
+            m_conversion.cpu().zhoCheck(text.toStdString());
 
     update_tbSource_info(textCode);
 
@@ -1036,6 +1053,14 @@ void MainWindow::onBatchFinished(const bool cancelled) const {
     // enableBatchUi(); // if you disable above
 }
 
+void MainWindow::revertToCpu(const QString &reason) {
+    m_conversion.enableGpu(false);
+    const QSignalBlocker blocker(ui->actionEnableGpuConverter);
+    ui->actionEnableGpuConverter->setChecked(false);
+    QSettings().setValue("converter/enableGpu", false);
+    ui->statusBar->showMessage(tr("GPU initialization failed. Using CPU: %1").arg(reason));
+}
+
 void MainWindow::onBatchThreadFinished() {
     auto *thread = qobject_cast<QThread *>(sender());
     if (thread) thread->wait();
@@ -1043,10 +1068,11 @@ void MainWindow::onBatchThreadFinished() {
         if (thread) thread->deleteLater();
         return;
     }
-    m_dictionaryWidget->setApplyEnabled(true);
     if (thread) thread->deleteLater();
     m_batchThread = nullptr;
     m_batchWorker = nullptr;
+    m_dictionaryWidget->setApplyEnabled(true);
+    ui->actionEnableGpuConverter->setEnabled(true);
 }
 
 void MainWindow::cleanupBatchThread() {
@@ -1215,18 +1241,13 @@ void MainWindow::on_btnPaste_clicked() {
         ui->statusBar->showMessage("Clipboard error.");
         return;
     }
-    const int text_code = openccFmmsegHelper.zhoCheck(text.toStdString());
+    const int text_code = m_conversion.cpu().zhoCheck(text.toStdString());
     update_tbSource_info(text_code);
 }
 
 void MainWindow::on_btnProcess_clicked() {
-    // const QString config = getCurrentConfig();
     const opencc_config_t config = getCurrentConfigId();
-    // openccFmmsegHelper.setConfig(config.toStdString());
-    openccFmmsegHelper.setConfigId(config);
-
     const bool is_punctuation = ui->cbPunctuation->isChecked();
-    openccFmmsegHelper.setPunctuation(is_punctuation);
 
     if (const int tab = ui->tabWidget->currentIndex(); tab == 0) {
         main_process(config, is_punctuation);
@@ -1252,6 +1273,21 @@ void MainWindow::main_process(const opencc_config_t &config, const bool is_punct
         return;
     }
 
+    const QByteArray inUtf8 = input.toUtf8();
+
+    QElapsedTimer timer;
+    timer.start();
+
+    std::string output;
+    try {
+        output = m_conversion.convert(inUtf8.constData(), config, is_punctuation);
+    } catch (const std::exception &error) {
+        ui->statusBar->showMessage(tr("%1 conversion failed: %2")
+                                       .arg(m_conversion.backendName(), QString::fromUtf8(error.what())));
+        return;
+    }
+
+    const double elapsedMs = static_cast<double>(timer.nsecsElapsed()) / 1'000'000.0;
     if (ui->rbManual->isChecked()) {
         ui->lblDestinationCode->setText(ui->cbManual->currentText());
     } else if (!ui->lblSourceCode->text().contains("non")) {
@@ -1262,47 +1298,14 @@ void MainWindow::main_process(const opencc_config_t &config, const bool is_punct
         ui->lblDestinationCode->setText(u8"non-zho （其它）");
     }
 
-    const QByteArray inUtf8 = input.toUtf8();
-
-    QElapsedTimer timer;
-    timer.start();
-
-    const auto output = openccFmmsegHelper.convert_cfg_cstr(
-        inUtf8.constData(),
-        config,
-        is_punctuation
-    );
-
-    const double elapsedMs = static_cast<double>(timer.nsecsElapsed()) / 1'000'000.0;
-
-    ui->tbDestination->document()->clear();
-
-    const QString sourceKind = hasSelection ? "Selected text" : "Source text";
-
-    /*
-    auto dumpFont = [](const char *tag, QPlainTextEdit *edit) {
-        const QFont &widgetFont = edit->font();
-        const QFont docFont = edit->document()->defaultFont();
-
-        qDebug() << tag
-                << "widget =" << widgetFont.family()
-                << widgetFont.pointSizeF()
-                << "| document =" << docFont.family()
-                << docFont.pointSizeF();
-    };
-
-    dumpFont("BEFORE", ui->tbDestination);
-    */
-
     ui->tbDestination->document()->setPlainText(QString::fromUtf8(output));
 
-    // dumpFont("AFTER", ui->tbDestination);
-
+    const QString sourceKind = hasSelection ? "Selected text" : "Source text";
     ui->statusBar->showMessage(
-        QString("%1 conversion completed in %2 ms. (%3)")
+        QString("%1 conversion completed in %2 ms. (%3, %4)")
         .arg(sourceKind)
         .arg(elapsedMs, 0, 'f', 1)
-        .arg(opencc_config_id_to_name(config))
+        .arg(opencc_config_id_to_name(config), m_conversion.backendName())
     );
 }
 
@@ -1314,6 +1317,11 @@ void MainWindow::batch_process(const opencc_config_t &config, const bool is_punc
 
 void MainWindow::startBatchProcess(const opencc_config_t &config,
                                    const bool isPunctuation) {
+    if (m_batchThread) {
+        ui->statusBar->showMessage(tr("A batch conversion is already running."));
+        return;
+    }
+
     // ---- pre-checks (same as before)
     if (ui->listSource->count() == 0) {
         ui->statusBar->showMessage("Nothing to convert: Empty file list.");
@@ -1346,14 +1354,12 @@ void MainWindow::startBatchProcess(const opencc_config_t &config,
     // Optionally disable UI controls while running
     // disableBatchUi(); // implement as you like
 
-    // Clean up any previous batch thread if needed
-    cleanupBatchThread();
-
     m_batchThread = new QThread(this);
     m_batchWorker = new BatchWorker(
         files,
         outDir,
-        &openccFmmsegHelper,
+        m_conversion.dictionaries(),
+        m_conversion.gpuEnabled(),
         config,
         isPunctuation,
         ui->actionConvertFilename->isChecked(), // same as Python
@@ -1379,6 +1385,8 @@ void MainWindow::startBatchProcess(const opencc_config_t &config,
             this, &MainWindow::onBatchError);
     connect(m_batchWorker, &BatchWorker::finished,
             this, &MainWindow::onBatchFinished);
+    connect(m_batchWorker, &BatchWorker::gpuInitializationFailed,
+            this, &MainWindow::revertToCpu);
 
     // Cleanup when worker finishes
     connect(m_batchWorker, &BatchWorker::finished,
@@ -1393,6 +1401,7 @@ void MainWindow::startBatchProcess(const opencc_config_t &config,
     m_cancelPdfButton->show();
 
     m_dictionaryWidget->setApplyEnabled(false);
+    ui->actionEnableGpuConverter->setEnabled(false);
     m_batchThread->start();
 }
 
@@ -1581,7 +1590,7 @@ void MainWindow::on_btnNormCompat_clicked() const {
     const std::string input(utf8.constData(),
                             static_cast<std::size_t>(utf8.size()));
 
-    const std::string normalized = openccFmmsegHelper.normalizeCompatExtended(input);
+    const std::string normalized = m_conversion.cpu().normalizeCompatExtended(input);
 
     // Back to QString
     const QString out = QString::fromUtf8(normalized.c_str(),
@@ -1631,7 +1640,7 @@ void MainWindow::on_btnDeTofu_clicked() const {
     const std::string input(utf8.constData(),
                             static_cast<std::size_t>(utf8.size()));
 
-    const std::string fallback = openccFmmsegHelper.detofu(input);
+    const std::string fallback = m_conversion.cpu().detofu(input);
 
     // Back to QString
     const QString out = QString::fromUtf8(fallback.c_str(),
@@ -1722,7 +1731,7 @@ void MainWindow::refreshFromSource() const {
         return;
 
     const int text_code =
-            openccFmmsegHelper.zhoCheck(ui->tbSource->toPlainText().toStdString());
+            m_conversion.cpu().zhoCheck(ui->tbSource->toPlainText().toStdString());
     update_tbSource_info(text_code);
 }
 

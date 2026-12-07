@@ -1,7 +1,7 @@
 #pragma once
 
 #include <QMainWindow>
-#include "OpenccFmmsegHelper.hpp"
+#include "ConversionEngine.h"
 #include "PdfExtractWorker.h"
 #include "batchworker.h"
 
@@ -72,6 +72,7 @@ private slots:
     // Helper
     void startBatchProcess(const opencc_config_t &config, bool isPunctuation);
     void cleanupBatchThread();
+    void revertToCpu(const QString &reason);
 
 private:
     Ui::MainWindowClass *ui;
@@ -95,8 +96,7 @@ private:
     void reloadCurrentTextFile(const QString &encoding);
     static bool isEncodingSelectableFile(const QString &filePath);
 
-    // void *openccInstance = nullptr;
-    OpenccFmmsegHelper openccFmmsegHelper;
+    ConversionEngine m_conversion;
 
     QPushButton *m_cancelPdfButton = nullptr; // button shown in status bar
     QThread *m_pdfThread = nullptr;

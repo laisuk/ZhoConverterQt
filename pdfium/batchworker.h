@@ -3,9 +3,9 @@
 #include <QDir>
 #include <QAtomicInteger>
 
-#include "opencc_fmmseg_capi.h"
+#include "ConversionEngine.h"
 
-class OpenccFmmsegHelper; // forward-declare your helper
+#include <optional>
 
 class BatchWorker : public QObject {
     Q_OBJECT
@@ -14,6 +14,19 @@ public:
     BatchWorker(QStringList files,
                 QString outDir,
                 OpenccFmmsegHelper *converter,
+                const opencc_config_t &config,
+                bool isPunctuation,
+                bool convertFilename,
+                bool addPdfPageHeader,
+                bool autoReflowPdf,
+                bool compactPdf,
+                bool autoDetectCjkEncoding = false,
+                QObject *parent = nullptr);
+
+    BatchWorker(QStringList files,
+                QString outDir,
+                ConversionEngine::Dictionaries dictionaries,
+                bool enableGpu,
                 const opencc_config_t &config,
                 bool isPunctuation,
                 bool convertFilename,
@@ -35,6 +48,7 @@ signals:
     void finished(bool cancelled);
 
     void error(const QString &msg);
+    void gpuInitializationFailed(const QString &reason);
 
 private:
     void processOneFile(int idx, int total, const QString &path);
@@ -43,7 +57,10 @@ private:
 
     QStringList m_files;
     QString m_outDir;
-    OpenccFmmsegHelper *m_converter;
+    const OpenccFmmsegHelper *m_borrowedCpu = nullptr;
+    ConversionEngine::Dictionaries m_dictionaries;
+    std::optional<ConversionEngine> m_converter;
+    bool m_enableGpu;
     opencc_config_t m_config;
     bool m_isPunctuation;
     bool m_convertFilename;

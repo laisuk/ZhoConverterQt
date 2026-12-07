@@ -538,7 +538,7 @@
                     <string>Source</string>
                    </property>
                    <property name="alignment">
-                    <set>Qt::AlignmentFlag::AlignLeading|Qt::AlignmentFlag::AlignLeft|Qt::AlignmentFlag::AlignVCenter</set>
+                    <set>Qt::AlignmentFlag::AlignLeft|Qt::AlignmentFlag::AlignVCenter</set>
                    </property>
                    <property name="margin">
                     <number>3</number>
@@ -598,7 +598,7 @@
                     <string/>
                    </property>
                    <property name="alignment">
-                    <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignTrailing|Qt::AlignmentFlag::AlignVCenter</set>
+                    <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignVCenter</set>
                    </property>
                    <property name="margin">
                     <number>1</number>
@@ -895,7 +895,7 @@
                     <string>Destination</string>
                    </property>
                    <property name="alignment">
-                    <set>Qt::AlignmentFlag::AlignLeading|Qt::AlignmentFlag::AlignLeft|Qt::AlignmentFlag::AlignVCenter</set>
+                    <set>Qt::AlignmentFlag::AlignLeft|Qt::AlignmentFlag::AlignVCenter</set>
                    </property>
                    <property name="margin">
                     <number>3</number>
@@ -1607,14 +1607,6 @@
    </layout>
   </widget>
   <widget class="QMenuBar" name="menuBar">
-   <property name="geometry">
-    <rect>
-     <x>0</x>
-     <y>0</y>
-     <width>1148</width>
-     <height>26</height>
-    </rect>
-   </property>
    <widget class="QMenu" name="menuFile">
     <property name="title">
      <string>File</string>
@@ -1647,6 +1639,8 @@
     <addaction name="actionAddPageHeader"/>
     <addaction name="actionCompactPdfText"/>
     <addaction name="actionAutoReflow"/>
+    <addaction name="separator"/>
+    <addaction name="actionEnableGpuConverter"/>
     <addaction name="separator"/>
     <addaction name="actionSelectEditorFont"/>
     <addaction name="separator"/>
@@ -1822,6 +1816,21 @@
    </property>
    <property name="toolTip">
     <string>Remember File Dialog State</string>
+   </property>
+  </action>
+  <action name="actionEnableGpuConverter">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="enabled">
+    <bool>true</bool>
+   </property>
+   <property name="icon">
+    <iconset resource="Resource.qrc">
+     <normaloff>:/resource/gpu.png</normaloff>:/resource/gpu.png</iconset>
+   </property>
+   <property name="text">
+    <string>Enable GPU Converter</string>
    </property>
   </action>
  </widget>

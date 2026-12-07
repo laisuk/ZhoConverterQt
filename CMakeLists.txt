@@ -201,6 +201,8 @@ set(APP_SOURCES
         pdfium/PdfiumHelper.hpp
         pdfium/ReflowHelper.hpp
         pdfium/PdfExtractWorker.h
+        src/ConversionEngine.cpp
+        src/ConversionEngine.h
         pdfium/batchworker.h
         pdfium/batchworker.cpp
         pdfium/PunctSets.hpp
@@ -391,6 +393,15 @@ if (WIN32)
             "$<TARGET_FILE_DIR:ZhoConverterQt>"
             VERBATIM
     )
+    option(ZHO_DEPLOY_GPU "Deploy the optional OpenCC GPU DLL when available" ON)
+    set(_zho_gpu_dll "${CMAKE_CURRENT_SOURCE_DIR}/opencc_fmmgpu/opencc_fmmgpu_capi.dll")
+    if (ZHO_DEPLOY_GPU AND EXISTS "${_zho_gpu_dll}")
+        add_custom_command(TARGET ZhoConverterQt POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${_zho_gpu_dll}" "$<TARGET_FILE_DIR:ZhoConverterQt>"
+                VERBATIM)
+        install(FILES "${_zho_gpu_dll}" DESTINATION bin OPTIONAL)
+    endif ()
     # Nowide conversions are inline; suppress its MSVC compiled-library auto-link.
     target_compile_definitions(ZhoConverterQt PRIVATE BOOST_NOWIDE_NO_LIB)
     # Only the Regex and Nowide conversion headers are used by this app.
@@ -559,6 +570,7 @@ if (ZHO_BUILD_OFFICE_TESTS)
     add_subdirectory(tests/office)
     qt_add_executable(office_batch_tests
             tests/office/office_batch_test.cpp
+            src/ConversionEngine.cpp src/ConversionEngine.h
             pdfium/batchworker.cpp pdfium/batchworker.h
             pdfium/PdfExtractWorker.cpp pdfium/PdfExtractWorker.h
             src/TextEncoding.cpp src/EncodingDetector.cpp src/filetype_utils.cpp)

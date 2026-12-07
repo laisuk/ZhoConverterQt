@@ -17,7 +17,6 @@
         <file>resource/icons8-plus-48.png</file>
         <file>resource/icons8-minus-48.png</file>
         <file>resource/icons8-numbers-48.png</file>
-        <file>resource/visual.png</file>
         <file>resource/icons8-playlist-48.png</file>
         <file>resource/icons8-refresh-48.png</file>
         <file>resource/icons8-replace-50.png</file>
@@ -27,8 +26,10 @@
         <file>resource/icons8-txt-48.png</file>
         <file>resource/icons8-theme-40.png</file>
         <file>resource/detofu.png</file>
+        <file>resource/gpu.png</file>
         <file>resource/information.png</file>
         <file>resource/jianfanicon.ico</file>
         <file>resource/exit.png</file>
+        <file>resource/visual.png</file>
     </qresource>
 </RCC>
