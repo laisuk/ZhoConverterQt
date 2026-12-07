@@ -1280,7 +1280,7 @@ void MainWindow::main_process(const opencc_config_t &config, const bool is_punct
 
     std::string output;
     try {
-        output = m_conversion.convert(inUtf8.constData(), config, is_punctuation);
+        output = m_conversion.convert(std::string_view(inUtf8), config, is_punctuation);
     } catch (const std::exception &error) {
         ui->statusBar->showMessage(tr("%1 conversion failed: %2")
                                        .arg(m_conversion.backendName(), QString::fromUtf8(error.what())));

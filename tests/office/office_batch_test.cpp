@@ -46,13 +46,13 @@ int main(int argc, char **argv) {
                 worker.process();
                 const QString convertedStem =
                         filename
-                            ? QString::fromStdString(helper.convert_cfg_cstr(stem.toUtf8().constData(),
+                            ? QString::fromStdString(helper.convert_cfg(std::string_view(stem.toUtf8()),
                                                                              OPENCC_CONFIG_S2T, false))
                             : stem;
                 const auto out = makeOutputPath(temp.path(), convertedStem, OPENCC_CONFIG_S2T, "docx");
                 const auto result = Access::unpack(read(asPath(out)));
                 const auto expected = "<w:rFonts w:ascii=\"龙汉\"/>" +
-                                      helper.convert_cfg_cstr(body.c_str(), OPENCC_CONFIG_S2T, punctuation);
+                                      helper.convert_cfg(body, OPENCC_CONFIG_S2T, punctuation);
                 require(result[0].second == expected, "BatchWorker settings/custom dictionaries/fonts");
                 require(progress == 1 && finished == 1 && errors == 0 &&
                         logs.join("\n").contains("Conversion completed"),

@@ -148,7 +148,7 @@ void BatchWorker::processOneFile(const int idx, const int total, const QString &
     if (m_convertFilename) {
         const QByteArray nameUtf8 = baseName.toUtf8();
         const std::string convertedName =
-                m_converter->convert(nameUtf8.constData(), m_config, /*punctuation=*/false);
+                m_converter->convert(std::string_view(nameUtf8), m_config, /*punctuation=*/false);
         baseName = QString::fromStdString(convertedName);
     }
 
@@ -173,8 +173,7 @@ void BatchWorker::processOneFile(const int idx, const int total, const QString &
 
         // Reuse the worker's engine and loaded dictionaries; content policy only.
         const TextConverter contentConverter = [this](const std::string_view text) {
-            const std::string utf8(text);
-            return m_converter->convert(utf8.c_str(), m_config, m_isPunctuation);
+            return m_converter->convert(text, m_config, m_isPunctuation);
         };
         auto [ok, msg] = OfficeConverter::Convert(
             path.toUtf8().toStdString(),
@@ -255,7 +254,7 @@ void BatchWorker::processOneFile(const int idx, const int total, const QString &
 
     const QByteArray inputUtf8 = inputText.toUtf8();
     const std::string converted =
-            m_converter->convert(inputUtf8.constData(), m_config, m_isPunctuation);
+            m_converter->convert(std::string_view(inputUtf8), m_config, m_isPunctuation);
 
     QFile outFile(outPath);
     if (!outFile.open(QIODevice::WriteOnly | QIODevice::Text)) {
@@ -322,7 +321,7 @@ void BatchWorker::processPdf(const int idx, const int total,
     const QByteArray inputUtf8 = rawText.toUtf8();
     const std::string converted =
             m_converter->convert(
-                inputUtf8.constData(),
+                std::string_view(inputUtf8),
                 m_config,
                 m_isPunctuation);
 

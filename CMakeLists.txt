@@ -283,6 +283,26 @@ endif ()
 #        $<TARGET_FILE_DIR:ZhoConverterQt>
 #)
 
+# Older bundled Unix libraries can still be used with the vendored header.
+if (UNIX)
+    if (APPLE)
+        set(zho_opencc_library "${CMAKE_CURRENT_SOURCE_DIR}/opencc-fmmseg/libopencc_fmmseg_capi.dylib")
+    else ()
+        set(zho_opencc_library "${CMAKE_CURRENT_SOURCE_DIR}/opencc-fmmseg/libopencc_fmmseg_capi.so")
+    endif ()
+    include(CMakePushCheckState)
+    include(CheckCXXSymbolExists)
+    cmake_push_check_state(RESET)
+    set(CMAKE_REQUIRED_INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}/opencc-fmmseg")
+    set(CMAKE_REQUIRED_LIBRARIES "${zho_opencc_library}")
+    unset(ZHO_OPENCC_HAS_UTF8 CACHE)
+    check_cxx_symbol_exists(opencc_convert_cfg_utf8 opencc_fmmseg_capi.h ZHO_OPENCC_HAS_UTF8)
+    cmake_pop_check_state()
+    if (NOT ZHO_OPENCC_HAS_UTF8)
+        add_compile_definitions(ZHO_OPENCC_LEGACY_CAPI)
+    endif ()
+endif ()
+
 # Conditionally link the appropriate DLL file based on the operating system
 if (WIN32)
     if (MSVC)

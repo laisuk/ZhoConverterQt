@@ -135,13 +135,15 @@ void ConversionEngine::applyDictionaries(Dictionaries dictionaries) {
     m_dictionaries = std::move(dictionaries);
 }
 
-std::string ConversionEngine::convert(const char *utf8, const opencc_config_t config,
+std::string ConversionEngine::convert(const std::string_view utf8, const opencc_config_t config,
                                       const bool punctuation) const {
-    if (m_gpuEnabled)
-        return m_gpu->convert(utf8, config, punctuation);
+    if (m_gpuEnabled) {
+        const std::string terminated(utf8);
+        return m_gpu->convert(terminated.c_str(), config, punctuation);
+    }
 
     OpenccFmmsegHelper::clearLastError();
-    auto output = m_cpu->convert_cfg_cstr(utf8, config, punctuation);
+    auto output = m_cpu->convert_cfg(utf8, config, punctuation);
     auto error = OpenccFmmsegHelper::lastError();
     if (error != "No error")
         throw std::runtime_error(std::move(error));

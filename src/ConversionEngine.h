@@ -3,6 +3,7 @@
 #include "OpenccFmmsegHelper.hpp"
 
 #include <memory>
+#include <string_view>
 
 class ConversionEngine {
 public:
@@ -20,7 +21,7 @@ public:
 
     void enableGpu(bool enabled);
     void applyDictionaries(Dictionaries dictionaries);
-    [[nodiscard]] std::string convert(const char *utf8, opencc_config_t config, bool punctuation) const;
+    [[nodiscard]] std::string convert(std::string_view utf8, opencc_config_t config, bool punctuation) const;
 
 private:
     class GpuConverter;
