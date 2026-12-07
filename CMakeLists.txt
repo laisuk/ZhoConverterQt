@@ -283,32 +283,14 @@ endif ()
 #        $<TARGET_FILE_DIR:ZhoConverterQt>
 #)
 
-# Older bundled Unix libraries can still be used with the vendored header.
-if (UNIX)
-    if (APPLE)
-        set(zho_opencc_library "${CMAKE_CURRENT_SOURCE_DIR}/opencc-fmmseg/libopencc_fmmseg_capi.dylib")
-    else ()
-        set(zho_opencc_library "${CMAKE_CURRENT_SOURCE_DIR}/opencc-fmmseg/libopencc_fmmseg_capi.so")
-    endif ()
-    include(CMakePushCheckState)
-    include(CheckCXXSymbolExists)
-    cmake_push_check_state(RESET)
-    set(CMAKE_REQUIRED_INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}/opencc-fmmseg")
-    set(CMAKE_REQUIRED_LIBRARIES "${zho_opencc_library}")
-    unset(ZHO_OPENCC_HAS_UTF8 CACHE)
-    check_cxx_symbol_exists(opencc_convert_cfg_utf8 opencc_fmmseg_capi.h ZHO_OPENCC_HAS_UTF8)
-    cmake_pop_check_state()
-    if (NOT ZHO_OPENCC_HAS_UTF8)
-        add_compile_definitions(ZHO_OPENCC_LEGACY_CAPI)
-    endif ()
-endif ()
-
-# Conditionally link the appropriate DLL file based on the operating system
+# Select the bundled OpenCC CPU library for linking and deployment.
+set(zho_opencc_dir "${CMAKE_CURRENT_SOURCE_DIR}/opencc-fmmseg")
 if (WIN32)
+    set(zho_opencc_runtime "${zho_opencc_dir}/opencc_fmmseg_capi.dll")
     if (MSVC)
-        target_link_libraries(ZhoConverterQt PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/opencc-fmmseg/opencc_fmmseg_capi.dll.lib")
+        set(zho_opencc_link "${zho_opencc_runtime}.lib")
     else ()
-        target_link_libraries(ZhoConverterQt PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/opencc-fmmseg/opencc_fmmseg_capi.dll")
+        set(zho_opencc_link "${zho_opencc_runtime}")
     endif ()
     # ---- PDFium (MinGW + MSVC both link to pdfium.lib) ----
     target_link_libraries(ZhoConverterQt PUBLIC
@@ -338,30 +320,35 @@ elseif (APPLE)
                 IMPORTED_LOCATION "${staged}"
                 IMPORTED_SONAME "@rpath/${filename}")
         add_dependencies(${target} ${target}_runtime)
-        target_link_libraries(ZhoConverterQt PRIVATE ${target})
     endfunction()
 
     zho_stage_macos_library(zho_opencc
-            "${CMAKE_CURRENT_SOURCE_DIR}/opencc-fmmseg/libopencc_fmmseg_capi.dylib"
+            "${zho_opencc_dir}/libopencc_fmmseg_capi.dylib"
             libopencc_fmmseg_capi.dylib)
     zho_stage_macos_library(zho_pdfium
             "${CMAKE_CURRENT_SOURCE_DIR}/pdfium/libpdfium.dylib"
             libpdfium.dylib)
+    set(zho_opencc_link zho_opencc)
+    set(zho_opencc_runtime "$<TARGET_FILE:zho_opencc>")
+    target_link_libraries(ZhoConverterQt PRIVATE zho_pdfium)
     add_custom_command(TARGET ZhoConverterQt POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:ZhoConverterQt>/../Frameworks"
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "$<TARGET_FILE:zho_opencc>" "$<TARGET_FILE:zho_pdfium>"
+            "${zho_opencc_runtime}" "$<TARGET_FILE:zho_pdfium>"
             "$<TARGET_FILE_DIR:ZhoConverterQt>/../Frameworks"
             COMMAND "${ZHO_CODESIGN}" --force --deep --sign - "$<TARGET_BUNDLE_DIR:ZhoConverterQt>"
             VERBATIM
     )
 elseif (UNIX)
-    target_link_libraries(ZhoConverterQt PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/opencc-fmmseg/libopencc_fmmseg_capi.so")
+    set(zho_opencc_runtime "${zho_opencc_dir}/libopencc_fmmseg_capi.so")
+    set(zho_opencc_link "${zho_opencc_runtime}")
     # ---- PDFium ----
     target_link_libraries(ZhoConverterQt PUBLIC
             "${CMAKE_CURRENT_SOURCE_DIR}/pdfium/libpdfium.so"
     )
 endif ()
+
+target_link_libraries(ZhoConverterQt PRIVATE "${zho_opencc_link}")
 
 # UcharDet trimmed
 add_library(uchardet_trimmed STATIC
@@ -408,7 +395,7 @@ if (WIN32)
     # The repository DLLs are needed both for local runs and installed builds.
     add_custom_command(TARGET ZhoConverterQt POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${CMAKE_CURRENT_SOURCE_DIR}/opencc-fmmseg/opencc_fmmseg_capi.dll"
+            "${zho_opencc_runtime}"
             "${CMAKE_CURRENT_SOURCE_DIR}/pdfium/pdfium.dll"
             "$<TARGET_FILE_DIR:ZhoConverterQt>"
             VERBATIM
@@ -438,13 +425,13 @@ install(TARGETS ZhoConverterQt
 # Install external dependency DLLs or shared libraries
 if (WIN32)
     install(FILES
-            "${CMAKE_CURRENT_SOURCE_DIR}/opencc-fmmseg/opencc_fmmseg_capi.dll"
+            "${zho_opencc_runtime}"
             "${CMAKE_CURRENT_SOURCE_DIR}/pdfium/pdfium.dll"
             DESTINATION bin
     )
 elseif (APPLE)
     install(FILES
-            "$<TARGET_FILE:zho_opencc>"
+            "${zho_opencc_runtime}"
             "$<TARGET_FILE:zho_pdfium>"
             DESTINATION "ZhoConverterQt.app/Contents/Frameworks"
     )
@@ -460,7 +447,7 @@ elseif (APPLE)
     ")
 elseif (UNIX)
     install(FILES
-            "${CMAKE_CURRENT_SOURCE_DIR}/opencc-fmmseg/libopencc_fmmseg_capi.so"
+            "${zho_opencc_runtime}"
             "${CMAKE_CURRENT_SOURCE_DIR}/pdfium/libpdfium.so"
             DESTINATION bin
     )
@@ -558,7 +545,7 @@ if (ZHO_BUILD_TESTS)
 
         add_custom_command(TARGET zho_batch_encoding_tests POST_BUILD
                 COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "${CMAKE_CURRENT_SOURCE_DIR}/opencc-fmmseg/opencc_fmmseg_capi.dll"
+                "${zho_opencc_runtime}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/pdfium/pdfium.dll"
                 "$<TARGET_FILE_DIR:zho_batch_encoding_tests>"
                 VERBATIM
@@ -571,7 +558,7 @@ if (ZHO_BUILD_TESTS)
 
         add_custom_command(TARGET zho_batch_encoding_tests POST_BUILD
                 COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "$<TARGET_FILE:zho_opencc>"
+                "${zho_opencc_runtime}"
                 "$<TARGET_FILE:zho_pdfium>"
                 "$<TARGET_FILE_DIR:zho_batch_encoding_tests>"
                 VERBATIM
@@ -601,7 +588,7 @@ if (ZHO_BUILD_OFFICE_TESTS)
         target_compile_definitions(office_batch_tests PRIVATE BOOST_NOWIDE_NO_LIB)
         add_custom_command(TARGET office_batch_tests POST_BUILD
                 COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "${CMAKE_CURRENT_SOURCE_DIR}/opencc-fmmseg/opencc_fmmseg_capi.dll"
+                "${zho_opencc_runtime}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/pdfium/pdfium.dll"
                 "$<TARGET_FILE_DIR:office_batch_tests>" VERBATIM)
     endif ()

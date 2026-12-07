@@ -71,11 +71,7 @@ private slots:
         const std::string embeddedNul("a\0b", 3);
         QCOMPARE(helper.convert_cfg_cstr(embeddedNul.c_str(), OPENCC_CONFIG_S2T), std::string("a"));
         const ConversionEngine converter(helper);
-#ifdef ZHO_OPENCC_LEGACY_CAPI
-        QCOMPARE(converter.convert(embeddedNul, OPENCC_CONFIG_S2T, false), std::string("a"));
-#else
         QCOMPARE(converter.convert(embeddedNul, OPENCC_CONFIG_S2T, false), embeddedNul);
-#endif
         QCOMPARE(converter.convert(std::string_view(bytes, 3), OPENCC_CONFIG_S2T, false),
                  std::string("abc"));
         QCOMPARE(converter.convert({}, OPENCC_CONFIG_S2T, false), std::string());

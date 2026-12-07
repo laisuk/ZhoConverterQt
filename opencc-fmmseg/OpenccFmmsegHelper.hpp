@@ -18,9 +18,8 @@
  * the calling thread's diagnostic, available through lastError(). Empty
  * string-view inputs return immediately and leave that diagnostic unchanged.
  *
- * With the length-aware C API, ordinary string-view conversion passes the
- * full input byte range, including embedded NULs. Builds using the legacy
- * C library and config names use C-string interpretation.
+ * Ordinary string-view conversion passes the full input byte range, including
+ * embedded NULs. Config names retain C-string interpretation.
  *
  * Synchronize settings changes, moves, and destruction with calls that use
  * the same helper.
@@ -425,10 +424,6 @@ private:
     [[nodiscard]] std::string convertByCfg(const std::string_view input,
                                            const opencc_config_t cfg,
                                            const bool punctuation) const {
-#ifdef ZHO_OPENCC_LEGACY_CAPI
-        const std::string terminated(input);
-        return convertByCfgCstr(terminated.c_str(), cfg, punctuation);
-#else
         opencc_utf8_buffer_t buffer{};
         const std::unique_ptr<opencc_utf8_buffer_t, decltype(&opencc_utf8_buffer_free)>
             output(&buffer, opencc_utf8_buffer_free);
@@ -438,7 +433,6 @@ private:
         }
         if (buffer.len == 0) return {};
         return {buffer.data, buffer.len};
-#endif
     }
 
     [[nodiscard]] std::string convertByCfgCstr(const char *input,
