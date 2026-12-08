@@ -239,6 +239,8 @@ if (APPLE)
             BUILD_RPATH "@executable_path/../Frameworks"
             INSTALL_RPATH "@executable_path/../Frameworks"
     )
+elseif (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set_target_properties(ZhoConverterQt PROPERTIES INSTALL_RPATH "$ORIGIN")
 endif ()
 
 set_target_properties(ZhoConverterQt
@@ -414,6 +416,19 @@ if (WIN32)
     # Only the Regex and Nowide conversion headers are used by this app.
     #    target_include_directories(ZhoConverterQt PRIVATE
     #            "vcpkg/boost_1_88_0")
+endif ()
+
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    option(ZHO_DEPLOY_GPU "Deploy the optional OpenCC GPU shared library when available" ON)
+    set(zho_gpu_runtime "${CMAKE_CURRENT_SOURCE_DIR}/opencc_fmmgpu/libopencc_fmmgpu_capi.so")
+    if (ZHO_DEPLOY_GPU AND EXISTS "${zho_gpu_runtime}")
+        set_property(TARGET ZhoConverterQt APPEND PROPERTY LINK_DEPENDS "${zho_gpu_runtime}")
+        add_custom_command(TARGET ZhoConverterQt POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${zho_gpu_runtime}" "$<TARGET_FILE_DIR:ZhoConverterQt>"
+                VERBATIM)
+        install(FILES "${zho_gpu_runtime}" DESTINATION bin)
+    endif ()
 endif ()
 
 # Install the application binary

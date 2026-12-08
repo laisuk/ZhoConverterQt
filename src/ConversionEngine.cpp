@@ -4,7 +4,7 @@
 #include <QDir>
 #include <QLibrary>
 
-#if defined(Q_OS_WIN) && __has_include("../opencc_fmmgpu/opencc_fmmgpu_capi.h")
+#if (defined(Q_OS_WIN) || defined(Q_OS_LINUX)) && __has_include("../opencc_fmmgpu/opencc_fmmgpu_capi.h")
 #include "../opencc_fmmgpu/opencc_fmmgpu_capi.h"
 #define ZHO_HAS_GPU_API
 #endif
@@ -13,7 +13,12 @@ class ConversionEngine::GpuConverter {
 public:
     explicit GpuConverter(const Dictionaries &dictionaries) {
 #ifdef ZHO_HAS_GPU_API
-        const auto path = QDir(QCoreApplication::applicationDirPath()).filePath("opencc_fmmgpu_capi.dll");
+#ifdef Q_OS_WIN
+        const auto libraryName = QStringLiteral("opencc_fmmgpu_capi.dll");
+#else
+        const auto libraryName = QStringLiteral("libopencc_fmmgpu_capi.so");
+#endif
+        const auto path = QDir(QCoreApplication::applicationDirPath()).filePath(libraryName);
         auto library = std::make_unique<QLibrary>(path);
         if (!library->load())
             throw std::runtime_error(library->errorString().toStdString());
