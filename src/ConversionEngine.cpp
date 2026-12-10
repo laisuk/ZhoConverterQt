@@ -4,7 +4,8 @@
 #include <QDir>
 #include <QLibrary>
 
-#if (defined(Q_OS_WIN) || defined(Q_OS_LINUX)) && __has_include("../opencc_fmmgpu/opencc_fmmgpu_capi.h")
+#if (defined(Q_OS_WIN) || defined(Q_OS_LINUX) || defined(Q_OS_MACOS)) \
+    && __has_include("../opencc_fmmgpu/opencc_fmmgpu_capi.h")
 #include "../opencc_fmmgpu/opencc_fmmgpu_capi.h"
 #define ZHO_HAS_GPU_API
 #endif
@@ -15,6 +16,8 @@ public:
 #ifdef ZHO_HAS_GPU_API
 #ifdef Q_OS_WIN
         const auto libraryName = QStringLiteral("opencc_fmmgpu_capi.dll");
+#elif defined(Q_OS_MACOS)
+        const auto libraryName = QStringLiteral("../Frameworks/libopencc_fmmgpu_capi.dylib");
 #else
         const auto libraryName = QStringLiteral("libopencc_fmmgpu_capi.so");
 #endif

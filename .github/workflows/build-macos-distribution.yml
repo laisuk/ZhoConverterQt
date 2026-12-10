@@ -66,6 +66,10 @@ jobs:
             otool -L "$EXE" | awk '{print $1}' | grep -Fx "@rpath/$LIB"
             otool -D "$APP/Contents/Frameworks/$LIB" | grep -Fx "@rpath/$LIB"
           done
+          GPU_LIB="$APP/Contents/Frameworks/libopencc_fmmgpu_capi.dylib"
+          test -f "$GPU_LIB"
+          otool -D "$GPU_LIB" | grep -Fx '@rpath/libopencc_fmmgpu_capi.dylib'
+          lipo -verify_arch arm64 "$GPU_LIB"
           otool -l "$EXE" | grep -F '@executable_path/../Frameworks'
           lipo -verify_arch arm64 "$EXE"
           codesign --force --deep --sign - "$APP"
@@ -75,10 +79,17 @@ jobs:
         run: |
           ditto build/install/ZhoConverterQt.app "$RUNNER_TEMP/ZhoConverterQt.app"
           QT_QPA_PLATFORM=offscreen python3 - <<'PY'
+          import ctypes
           import os
           import subprocess
           from pathlib import Path
-          exe = Path(os.environ['RUNNER_TEMP']) / 'ZhoConverterQt.app/Contents/MacOS/ZhoConverterQt'
+          contents = Path(os.environ['RUNNER_TEMP']) / 'ZhoConverterQt.app/Contents'
+          gpu = ctypes.CDLL(str(contents / 'Frameworks/libopencc_fmmgpu_capi.dylib'))
+          gpu.opencc_gpu_abi_number.restype = ctypes.c_uint32
+          abi = gpu.opencc_gpu_abi_number()
+          if abi != 1:
+              raise SystemExit(f'Unsupported bundled OpenCC GPU ABI: {abi}')
+          exe = contents / 'MacOS/ZhoConverterQt'
           with (Path(os.environ['RUNNER_TEMP']) / 'zho-startup.log').open('w+') as log:
               process = subprocess.Popen([str(exe)], cwd=os.environ['RUNNER_TEMP'], stdout=log, stderr=log)
               try:
@@ -102,6 +113,13 @@ jobs:
             --keepParent \
             build/install/ZhoConverterQt.app \
             ZhoConverterQt-macos-arm64.zip
+
+      - name: Verify packaged OpenCC GPU library
+        shell: bash
+        run: |
+          unzip -p ZhoConverterQt-macos-arm64.zip \
+            ZhoConverterQt.app/Contents/Frameworks/libopencc_fmmgpu_capi.dylib \
+            | cmp - build/install/ZhoConverterQt.app/Contents/Frameworks/libopencc_fmmgpu_capi.dylib
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7

@@ -285,6 +285,23 @@ endif ()
 #        $<TARGET_FILE_DIR:ZhoConverterQt>
 #)
 
+# Select the optional OpenCC GPU runtime for deployment.
+option(ZHO_DEPLOY_GPU "Deploy the optional OpenCC GPU library when available" ON)
+set(zho_gpu_runtime)
+set(zho_gpu_install_dir bin)
+if (ZHO_DEPLOY_GPU AND (WIN32 OR APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
+    if (WIN32)
+        set(zho_gpu_filename "opencc_fmmgpu_capi.dll")
+    else ()
+        set(zho_gpu_filename "${CMAKE_SHARED_LIBRARY_PREFIX}opencc_fmmgpu_capi${CMAKE_SHARED_LIBRARY_SUFFIX}")
+    endif ()
+    set(zho_gpu_source "${CMAKE_CURRENT_SOURCE_DIR}/opencc_fmmgpu/${zho_gpu_filename}")
+    if (EXISTS "${zho_gpu_source}")
+        set(zho_gpu_runtime "${zho_gpu_source}")
+        set_property(TARGET ZhoConverterQt APPEND PROPERTY LINK_DEPENDS "${zho_gpu_source}")
+    endif ()
+endif ()
+
 # Select the bundled OpenCC CPU library for linking and deployment.
 set(zho_opencc_dir "${CMAKE_CURRENT_SOURCE_DIR}/opencc-fmmseg")
 if (WIN32)
@@ -333,10 +350,16 @@ elseif (APPLE)
     set(zho_opencc_link zho_opencc)
     set(zho_opencc_runtime "$<TARGET_FILE:zho_opencc>")
     target_link_libraries(ZhoConverterQt PRIVATE zho_pdfium)
+    if (zho_gpu_runtime)
+        zho_stage_macos_library(zho_opencc_gpu "${zho_gpu_source}" "${zho_gpu_filename}")
+        add_dependencies(ZhoConverterQt zho_opencc_gpu_runtime)
+        set(zho_gpu_runtime "$<TARGET_FILE:zho_opencc_gpu>")
+        set(zho_gpu_install_dir "ZhoConverterQt.app/Contents/Frameworks")
+    endif ()
     add_custom_command(TARGET ZhoConverterQt POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:ZhoConverterQt>/../Frameworks"
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${zho_opencc_runtime}" "$<TARGET_FILE:zho_pdfium>"
+            "${zho_opencc_runtime}" "$<TARGET_FILE:zho_pdfium>" ${zho_gpu_runtime}
             "$<TARGET_FILE_DIR:ZhoConverterQt>/../Frameworks"
             COMMAND "${ZHO_CODESIGN}" --force --deep --sign - "$<TARGET_BUNDLE_DIR:ZhoConverterQt>"
             VERBATIM
@@ -402,15 +425,6 @@ if (WIN32)
             "$<TARGET_FILE_DIR:ZhoConverterQt>"
             VERBATIM
     )
-    option(ZHO_DEPLOY_GPU "Deploy the optional OpenCC GPU DLL when available" ON)
-    set(_zho_gpu_dll "${CMAKE_CURRENT_SOURCE_DIR}/opencc_fmmgpu/opencc_fmmgpu_capi.dll")
-    if (ZHO_DEPLOY_GPU AND EXISTS "${_zho_gpu_dll}")
-        add_custom_command(TARGET ZhoConverterQt POST_BUILD
-                COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "${_zho_gpu_dll}" "$<TARGET_FILE_DIR:ZhoConverterQt>"
-                VERBATIM)
-        install(FILES "${_zho_gpu_dll}" DESTINATION bin OPTIONAL)
-    endif ()
     # Nowide conversions are inline; suppress its MSVC compiled-library auto-link.
     target_compile_definitions(ZhoConverterQt PRIVATE BOOST_NOWIDE_NO_LIB)
     # Only the Regex and Nowide conversion headers are used by this app.
@@ -418,17 +432,11 @@ if (WIN32)
     #            "vcpkg/boost_1_88_0")
 endif ()
 
-if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    option(ZHO_DEPLOY_GPU "Deploy the optional OpenCC GPU shared library when available" ON)
-    set(zho_gpu_runtime "${CMAKE_CURRENT_SOURCE_DIR}/opencc_fmmgpu/libopencc_fmmgpu_capi.so")
-    if (ZHO_DEPLOY_GPU AND EXISTS "${zho_gpu_runtime}")
-        set_property(TARGET ZhoConverterQt APPEND PROPERTY LINK_DEPENDS "${zho_gpu_runtime}")
-        add_custom_command(TARGET ZhoConverterQt POST_BUILD
-                COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "${zho_gpu_runtime}" "$<TARGET_FILE_DIR:ZhoConverterQt>"
-                VERBATIM)
-        install(FILES "${zho_gpu_runtime}" DESTINATION bin)
-    endif ()
+if (zho_gpu_runtime AND NOT APPLE)
+    add_custom_command(TARGET ZhoConverterQt POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${zho_gpu_runtime}" "$<TARGET_FILE_DIR:ZhoConverterQt>"
+            VERBATIM)
 endif ()
 
 # Install the application binary
@@ -438,6 +446,10 @@ install(TARGETS ZhoConverterQt
 )
 
 # Install external dependency DLLs or shared libraries
+if (zho_gpu_runtime)
+    install(FILES "${zho_gpu_runtime}" DESTINATION "${zho_gpu_install_dir}")
+endif ()
+
 if (WIN32)
     install(FILES
             "${zho_opencc_runtime}"

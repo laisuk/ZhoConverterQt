@@ -53,6 +53,7 @@ jobs:
           mkdir -p artifact
 
           cp build/ZhoConverterQt artifact/
+          cp build/libopencc_fmmgpu_capi.so artifact/
           cp opencc-fmmseg/libopencc_fmmseg_capi.so artifact/
           cp pdfium/libpdfium.so artifact/
 
@@ -60,6 +61,12 @@ jobs:
 
           tar -C artifact \
             -czf ZhoConverterQt-linux-x64.tar.gz .
+
+      - name: Verify packaged OpenCC GPU library
+        shell: bash
+        run: |
+          tar -xOzf ZhoConverterQt-linux-x64.tar.gz ./libopencc_fmmgpu_capi.so \
+            | cmp - build/libopencc_fmmgpu_capi.so
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
